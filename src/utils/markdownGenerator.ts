@@ -1,4 +1,4 @@
-import { DesignClassMapping, RequirementItem, SpecProject } from '../types/spec';
+import { DesignClassMapping, RequirementItem, SdsGlobalNotes, SpecProject } from '../types/spec';
 
 function splitItems(text: string, splitComma = false): string[] {
   if (!text.trim()) return [];
@@ -44,6 +44,43 @@ function sanitizeTableCell(text: string): string {
 function sanitizeMermaidId(name: string): string {
   const cleaned = name.replace(/[^a-zA-Z0-9_]/g, '_').trim();
   return cleaned || 'UnnamedClass';
+}
+
+/**
+ * 將資料表區塊轉成 Markdown。表名、用途、欄位都空的表略過。
+ * @param notes SDS 全域筆記。
+ * @returns 可直接展開進文件的行，不含前後空行。
+ */
+function formatDataModelSection(notes: SdsGlobalNotes): string[] {
+  const tables = (notes.dataTables ?? []).filter(
+    (table) => table.tableName.trim() || table.purpose.trim() || table.columns.trim()
+  );
+  if (tables.length === 0) {
+    return ['_尚未定義資料模型 Schema_'];
+  }
+
+  const lines: string[] = [];
+  tables.forEach((table, index) => {
+    const title = (table.tableName.trim() || `未命名資料表 ${index + 1}`).replace(/`/g, '');
+    lines.push(`### ${index + 1}. \`${title}\``);
+    lines.push('');
+    lines.push(`**用途：** ${table.purpose.trim() || '_尚未填寫_'}`);
+    lines.push('');
+    const columns = splitItems(table.columns, false);
+    if (columns.length === 0) {
+      lines.push('_尚未定義欄位_');
+      lines.push('');
+      return;
+    }
+    lines.push('| # | 欄位 |');
+    lines.push('| --- | --- |');
+    columns.forEach((column, columnIndex) => {
+      const cell = column.replace(/\|/g, '\\|').replace(/`/g, '\\`');
+      lines.push(`| ${columnIndex + 1} | \`${cell}\` |`);
+    });
+    lines.push('');
+  });
+  return lines;
 }
 
 export function generateSrsMarkdown(project: SpecProject): string {
@@ -284,13 +321,7 @@ export function generateSdsMarkdown(project: SpecProject): string {
 
   lines.push('## 4. Data Models & Schema（資料模型設計）');
   lines.push('');
-  if (sdsNotes.dataModelSql.trim()) {
-    lines.push('```sql');
-    lines.push(sdsNotes.dataModelSql.trim());
-    lines.push('```');
-  } else {
-    lines.push('_尚未定義資料模型 Schema_');
-  }
+  lines.push(...formatDataModelSection(sdsNotes));
   lines.push('');
 
   lines.push('## 5. Error Handling & Edge Cases（錯誤處理策略）');

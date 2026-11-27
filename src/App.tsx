@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { FileDown, FileUp, Moon, RotateCcw, Sun } from 'lucide-react';
+import { normalizeProject } from './data/dataModel';
 import {
   createEmptyDesignMapping,
   createEmptyProject,
@@ -32,7 +33,7 @@ function loadInitialProject(): SpecProject {
     if (raw) {
       const parsed = JSON.parse(raw) as SpecProject;
       if (parsed && parsed.overview && Array.isArray(parsed.requirements)) {
-        return parsed;
+        return normalizeProject(parsed);
       }
     }
   } catch {
@@ -198,7 +199,7 @@ export default function App() {
           setImportError('JSON 結構不符，請選擇由 SpecTrace 匯出的備份檔案。');
           return;
         }
-        setProject(parsed);
+        setProject(normalizeProject(parsed));
         setSelectedReqUid(parsed.requirements[0]?.uid ?? '');
         setImportError(null);
       } catch {

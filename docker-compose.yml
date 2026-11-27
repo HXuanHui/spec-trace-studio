@@ -1,0 +1,7 @@
+services:
+  web:
+    build: .
+    image: spec-trace-studio
+    ports:
+      # 主機 8080 常被其他服務佔用，改綁 8090；容器內 nginx 仍聽 80
+      - "8090:80"

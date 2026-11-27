@@ -56,9 +56,26 @@ export interface DesignClassMapping {
   notes: string;
 }
 
+/** 一張資料表的綱要：表名、用途，以及以換行分隔的欄位定義。 */
+export interface DataModelTable {
+  uid: string;
+  /** 資料表名稱，例如 orders。 */
+  tableName: string;
+  /** 這張表在系統中的用途說明。 */
+  purpose: string;
+  /** 欄位定義，一列一個；Enter 新增下一列。 */
+  columns: string;
+}
+
+/** SDS 不綁單一需求的全域說明，含架構、資料模型與錯誤處理。 */
 export interface SdsGlobalNotes {
   architectureSummary: string;
+  /**
+   * 舊版自由 SQL 文字。讀取專案時若尚無 dataTables，會拆進資料表區塊後清空，
+   * 避免與結構化欄位各寫一份。
+   */
   dataModelSql: string;
+  dataTables: DataModelTable[];
   errorHandlingStrategy: string;
 }
 

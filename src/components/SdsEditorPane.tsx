@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { ArrowUpRight, Copy, Plus, Trash2 } from 'lucide-react';
+import { DataModelEditor } from './DataModelEditor';
 import { MultiRowInput } from './MultiRowInput';
 import {
   DesignClassMapping,
@@ -517,18 +518,10 @@ export const SdsEditorPane: React.FC<SdsEditorPaneProps> = ({
               />
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-[var(--sol-ink)] mb-1.5">
-                2. 資料模型與資料庫綱要 (Data Models / SQL Schema)
-              </label>
-              <textarea
-                rows={7}
-                value={sdsNotes.dataModelSql}
-                onChange={(e) => onUpdateSdsNotes({ dataModelSql: e.target.value })}
-                placeholder="CREATE TABLE ... 或 TypeScript / Prisma Schema 定義"
-                className="w-full px-3 py-2 font-mono text-xs bg-[var(--sol-surface-alt)] text-[var(--sol-ink)] placeholder:text-[var(--sol-ink-muted)] border border-[var(--sol-border)] rounded-md focus:bg-[var(--sol-canvas)] focus:outline-none focus:border-[var(--sol-blue)] focus:ring-1 focus:ring-[var(--sol-blue)]"
-              />
-            </div>
+            <DataModelEditor
+              tables={sdsNotes.dataTables ?? []}
+              onChange={(dataTables) => onUpdateSdsNotes({ dataTables, dataModelSql: '' })}
+            />
 
             <div>
               <MultiRowInput

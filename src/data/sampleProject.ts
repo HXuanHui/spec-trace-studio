@@ -1,4 +1,5 @@
 import { DesignClassMapping, RequirementItem, SpecProject } from '../types/spec';
+import { createEmptyDataTable } from './dataModel';
 
 export function createUid(prefix = 'id'): string {
   return `${prefix}_${Math.random().toString(36).slice(2, 9)}_${Date.now().toString(36)}`;
@@ -80,6 +81,7 @@ export function createEmptyProject(): SpecProject {
     sdsNotes: {
       architectureSummary: '',
       dataModelSql: '',
+      dataTables: [createEmptyDataTable()],
       errorHandlingStrategy: '',
     },
   };
@@ -219,23 +221,35 @@ export function createSampleProject(): SpecProject {
     ],
     sdsNotes: {
       architectureSummary: '採用 Modular Monolith / 領域分層架構（Controller -> Application Service -> Domain/StateMachine -> Repository），各模組透過明確介面溝通，並以 Redis 承擔高併發冪等性檢查。',
-      dataModelSql: `CREATE TABLE orders (
-  id UUID PRIMARY KEY,
-  idempotency_key VARCHAR(128) UNIQUE NOT NULL,
-  user_id UUID NOT NULL,
-  total_amount BIGINT NOT NULL,
-  status VARCHAR(32) NOT NULL,
-  created_at TIMESTAMPTZ DEFAULT NOW()
-);
-
-CREATE TABLE order_audit_logs (
-  id BIGSERIAL PRIMARY KEY,
-  order_id UUID NOT NULL REFERENCES orders(id),
-  from_status VARCHAR(32),
-  to_status VARCHAR(32) NOT NULL,
-  correlation_id VARCHAR(64) NOT NULL,
-  logged_at TIMESTAMPTZ DEFAULT NOW()
-);`,
+      dataModelSql: '',
+      dataTables: [
+        {
+          uid: 'tbl_sample_orders',
+          tableName: 'orders',
+          purpose: '保存結帳訂單主檔：冪等鍵、訂購人、金額與訂單狀態，供建單與狀態機查詢。',
+          columns: [
+            'id UUID PRIMARY KEY',
+            'idempotency_key VARCHAR(128) UNIQUE NOT NULL',
+            'user_id UUID NOT NULL',
+            'total_amount BIGINT NOT NULL',
+            'status VARCHAR(32) NOT NULL',
+            'created_at TIMESTAMPTZ DEFAULT NOW()',
+          ].join('\n'),
+        },
+        {
+          uid: 'tbl_sample_audit',
+          tableName: 'order_audit_logs',
+          purpose: '訂單狀態變更的 append-only 稽核軌跡，只允許新增，供稽核與追蹤 correlation id。',
+          columns: [
+            'id BIGSERIAL PRIMARY KEY',
+            'order_id UUID NOT NULL REFERENCES orders(id)',
+            'from_status VARCHAR(32)',
+            'to_status VARCHAR(32) NOT NULL',
+            'correlation_id VARCHAR(64) NOT NULL',
+            'logged_at TIMESTAMPTZ DEFAULT NOW()',
+          ].join('\n'),
+        },
+      ],
       errorHandlingStrategy: '所有領域錯誤繼承 DomainException（包含 errorCode、httpStatus、correlationId），於全域 ExceptionFilter 統一轉換為 RFC 7807 Problem Details 格式回傳。',
     },
   };
