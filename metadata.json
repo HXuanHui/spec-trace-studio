@@ -1,0 +1,6 @@
+{
+  "name": "SpecTrace — SRS / SDS / RTM 工程規格雙欄編輯器",
+  "description": "基於 ISO/IEC/IEEE 29148 的極簡雙欄工程規格編輯器，協助工程師快速填寫需求規格書 (SRS)、對應設計模組與類別 (SDS)，並一鍵匯出結構化 Markdown 與需求追蹤矩陣 (RTM)。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

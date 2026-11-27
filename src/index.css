@@ -1,0 +1,95 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    color-scheme: light;
+    font-family: "Plus Jakarta Sans", "Noto Sans TC", -apple-system, BlinkMacSystemFont, sans-serif;
+
+    /* Solarized Light Palette */
+    --sol-canvas: #fdf6e3;       /* base3 */
+    --sol-surface: #eee8d5;      /* base2 */
+    --sol-surface-alt: #f5eedb;  /* subtle intermediate */
+    --sol-ink: #073642;          /* base02 */
+    --sol-ink-body: #586e75;     /* base01 */
+    --sol-ink-muted: #657b83;    /* base00 */
+    --sol-border: #dcd4bd;
+    --sol-border-subtle: #e9e2ce;
+
+    /* Solarized Accents (WCAG AA tuned for text legibility) */
+    --sol-blue: #268bd2;
+    --sol-blue-hover: #1e74b0;
+    --sol-blue-text: #1b6ca6;
+    --sol-blue-soft: rgba(38, 139, 210, 0.11);
+    --sol-cyan: #2aa198;
+    --sol-green-text: #5d6e00;
+    --sol-amber-text: #946d00;
+    --sol-red-text: #c92a27;
+    --sol-red-soft: rgba(220, 50, 47, 0.10);
+
+    --sol-btn-dark-bg: #073642;
+    --sol-btn-dark-hover: #0d4959;
+    --sol-btn-dark-text: #fdf6e3;
+    --sol-selection: rgba(38, 139, 210, 0.18);
+  }
+
+  .dark {
+    color-scheme: dark;
+    /* Solarized Dark Palette */
+    --sol-canvas: #002b36;       /* base03 */
+    --sol-surface: #073642;      /* base02 */
+    --sol-surface-alt: #04313c;  /* subtle intermediate */
+    --sol-ink: #eee8d5;          /* base2 */
+    --sol-ink-body: #93a1a1;     /* base1 */
+    --sol-ink-muted: #839496;    /* base0 */
+    --sol-border: #194854;
+    --sol-border-subtle: #0e3b47;
+
+    /* Solarized Accents (WCAG AA tuned for dark canvas) */
+    --sol-blue: #268bd2;
+    --sol-blue-hover: #3599df;
+    --sol-blue-text: #58ade8;
+    --sol-blue-soft: rgba(38, 139, 210, 0.16);
+    --sol-cyan: #2aa198;
+    --sol-green-text: #95ab00;
+    --sol-amber-text: #d1a000;
+    --sol-red-text: #eb5b58;
+    --sol-red-soft: rgba(220, 50, 47, 0.16);
+
+    --sol-btn-dark-bg: #268bd2;
+    --sol-btn-dark-hover: #3599df;
+    --sol-btn-dark-text: #fdf6e3;
+    --sol-selection: rgba(38, 139, 210, 0.30);
+  }
+
+  body {
+    background-color: var(--sol-canvas);
+    color: var(--sol-ink);
+  }
+
+  ::selection {
+    background-color: var(--sol-selection);
+    color: var(--sol-ink);
+  }
+
+  code, pre, .font-mono {
+    font-family: "IBM Plex Mono", "Noto Sans TC", ui-monospace, SFMono-Regular, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Custom ultra-minimal Solarized scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(131, 148, 150, 0.35);
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(131, 148, 150, 0.6);
+}
