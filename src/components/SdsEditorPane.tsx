@@ -2,16 +2,19 @@ import React, { useState } from 'react';
 import { ArrowUpRight, Copy, Plus, Trash2 } from 'lucide-react';
 import { DataModelEditor } from './DataModelEditor';
 import { MultiRowInput } from './MultiRowInput';
+import { srsModuleLabel } from '../data/srsModules';
 import {
   DesignClassMapping,
   DesignLayer,
   ImplStatus,
   RequirementItem,
   SdsGlobalNotes,
+  SrsModule,
 } from '../types/spec';
 
 interface SdsEditorPaneProps {
   selectedReq: RequirementItem | undefined;
+  srsModules: SrsModule[];
   requirements: RequirementItem[];
   designs: DesignClassMapping[];
   sdsNotes: SdsGlobalNotes;
@@ -38,6 +41,7 @@ const STATUSES: ImplStatus[] = ['Planned', 'In Progress', 'Implemented', 'Verifi
 
 export const SdsEditorPane: React.FC<SdsEditorPaneProps> = ({
   selectedReq,
+  srsModules,
   requirements,
   designs,
   sdsNotes,
@@ -81,7 +85,7 @@ export const SdsEditorPane: React.FC<SdsEditorPaneProps> = ({
 
   const groupedByModule = new Map<string, DesignClassMapping[]>();
   for (const d of designs) {
-    const key = d.moduleName.trim() || '未指定模組 (Unassigned)';
+    const key = d.moduleName.trim() || '未指定設計模組';
     if (!groupedByModule.has(key)) groupedByModule.set(key, []);
     groupedByModule.get(key)!.push(d);
   }
@@ -97,10 +101,10 @@ export const SdsEditorPane: React.FC<SdsEditorPaneProps> = ({
       <div className="px-5 py-3.5 border-b border-[var(--sol-border)] flex items-center justify-between gap-3 shrink-0 bg-[var(--sol-canvas)]">
         <div className="min-w-0">
           <h2 className="text-sm font-semibold text-[var(--sol-ink)] truncate">
-            02. 設計規格書 (SDS · 模組與類別)
+            02. 設計規格書 (SDS · 設計模組與類別)
           </h2>
           <p className="text-xs text-[var(--sol-ink-muted)] truncate mt-0.5">
-            將左側需求對應至模組、類別、方法簽章與資料結構
+            設計模組是技術架構，與左側需求模組分開
           </p>
         </div>
 
@@ -126,7 +130,7 @@ export const SdsEditorPane: React.FC<SdsEditorPaneProps> = ({
                 : 'text-[var(--sol-ink-muted)] hover:text-[var(--sol-ink)]'
             }`}
           >
-            全部模組 ({designs.length})
+            全部設計模組 ({designs.length})
           </button>
           <button
             type="button"
@@ -184,6 +188,8 @@ export const SdsEditorPane: React.FC<SdsEditorPaneProps> = ({
                           {selectedReq.reqId}
                         </span>
                       )}
+                      <span aria-hidden="true">·</span>
+                      <span>需求模組 {srsModuleLabel(srsModules, selectedReq.moduleUid)}</span>
                       <span aria-hidden="true">·</span>
                       <span>{selectedReq.category}</span>
                       <span aria-hidden="true">·</span>
@@ -247,10 +253,10 @@ export const SdsEditorPane: React.FC<SdsEditorPaneProps> = ({
                 {currentReqDesigns.length === 0 ? (
                   <div className="p-8 text-center bg-[var(--sol-canvas)] border border-dashed border-[var(--sol-border)] rounded-lg">
                     <p className="text-sm font-medium text-[var(--sol-ink)]">
-                      此需求尚未對應任何模組與 Class
+                      此需求尚未對應任何設計模組與 Class
                     </p>
                     <p className="text-xs text-[var(--sol-ink-muted)] mt-1">
-                      點擊「新增對應類別」，填寫負責實作 {selectedReq.reqId} 的 Module、Class 與方法簽章。
+                      點擊「新增對應類別」，填寫負責實作 {selectedReq.reqId} 的設計模組、Class 與方法簽章。
                     </p>
                     <button
                       type="button"
@@ -270,7 +276,7 @@ export const SdsEditorPane: React.FC<SdsEditorPaneProps> = ({
                       >
                         <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--sol-border-subtle)]">
                           <span className="text-xs font-mono font-semibold text-[var(--sol-ink-muted)]">
-                            #{String(idx + 1).padStart(2, '0')} · {design.moduleName || '未命名模組'} /{' '}
+                            #{String(idx + 1).padStart(2, '0')} · {design.moduleName || '未命名設計模組'} /{' '}
                             <span className="text-[var(--sol-ink)]">
                               {design.className || 'UnnamedClass'}
                             </span>
@@ -288,7 +294,7 @@ export const SdsEditorPane: React.FC<SdsEditorPaneProps> = ({
                         <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                           <div>
                             <label className="block text-xs font-medium text-[var(--sol-ink-body)] mb-1">
-                              所屬模組 (Module)
+                              設計模組 (Module)
                             </label>
                             <input
                               type="text"
@@ -436,7 +442,7 @@ export const SdsEditorPane: React.FC<SdsEditorPaneProps> = ({
               <div className="p-10 text-center bg-[var(--sol-canvas)] border border-[var(--sol-border)] rounded-lg">
                 <p className="text-sm font-medium text-[var(--sol-ink)]">尚未建立任何設計類別</p>
                 <p className="text-xs text-[var(--sol-ink-muted)] mt-1">
-                  切換至「對應當前需求」即可為左側的需求建立模組與 Class 對應。
+                  切換至「對應當前需求」即可為左側的需求建立設計模組與 Class 對應。
                 </p>
               </div>
             ) : (

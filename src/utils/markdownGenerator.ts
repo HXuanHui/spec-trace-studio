@@ -1,4 +1,5 @@
-import { DesignClassMapping, RequirementItem, SdsGlobalNotes, SpecProject } from '../types/spec';
+import { sortSrsModules, srsModuleLabel } from '../data/srsModules';
+import { DesignClassMapping, RequirementItem, SdsGlobalNotes, SpecProject, SrsModule } from '../types/spec';
 
 function splitItems(text: string, splitComma = false): string[] {
   if (!text.trim()) return [];
@@ -83,6 +84,30 @@ function formatDataModelSection(notes: SdsGlobalNotes): string[] {
   return lines;
 }
 
+/**
+ * 依需求模組把需求分組，供 SRS 第 3 章分節。
+ * 對不到模組的需求收在最後一節，避免條文從文件消失。
+ * @param modules 需求模組。
+ * @param requirements 全部需求。
+ * @returns 依模組順序排列的分組；無主需求的 module 為 null。
+ */
+function groupRequirementsBySrsModule(
+  modules: SrsModule[],
+  requirements: RequirementItem[]
+): Array<{ module: SrsModule | null; reqs: RequirementItem[] }> {
+  const sorted = sortSrsModules(modules);
+  const known = new Set(sorted.map((module) => module.uid));
+  const groups: Array<{ module: SrsModule | null; reqs: RequirementItem[] }> = sorted.map(
+    (module) => ({
+      module,
+      reqs: requirements.filter((req) => req.moduleUid === module.uid),
+    })
+  );
+  const orphans = requirements.filter((req) => !known.has(req.moduleUid));
+  if (orphans.length > 0) groups.push({ module: null, reqs: orphans });
+  return groups;
+}
+
 export function generateSrsMarkdown(project: SpecProject): string {
   const { overview, requirements } = project;
   const lines: string[] = [];
@@ -130,17 +155,46 @@ export function generateSrsMarkdown(project: SpecProject): string {
   lines.push('');
   lines.push('## 3. Specific Requirements（具體需求清單）');
   lines.push('');
+  lines.push('需求依需求模組分節。需求模組是規格上的功能分群，編號為「模組代碼-流水號」。它與 SDS 的設計模組各自獨立。');
+  lines.push('');
 
-  if (requirements.length === 0) {
+  if (requirements.length === 0 && (project.srsModules ?? []).length === 0) {
     lines.push('_尚未建立任何具體需求項目。_');
   } else {
-    lines.push('| Req ID | 分類 | 優先級 | 需求標題 | 需求詳細描述 | 驗收條件 (Acceptance Criteria) | 測試案例 ID |');
-    lines.push('| :--- | :--- | :--- | :--- | :--- | :--- | :--- |');
-    for (const req of requirements) {
-      lines.push(
-        `| **${sanitizeTableCell(req.reqId)}** | ${sanitizeTableCell(req.category)} | ${sanitizeTableCell(req.priority)} | ${sanitizeTableCell(req.title)} | ${sanitizeTableCell(req.description)} | ${formatTableList(req.acceptanceCriteria, true)} | ${formatTableList(req.testCaseIds, false, true)} |`
-      );
-    }
+    const groups = groupRequirementsBySrsModule(project.srsModules ?? [], requirements);
+    groups.forEach((group, index) => {
+      const heading = group.module
+        ? `${group.module.moduleId} ${group.module.name.trim() || '未命名模組'}`
+        : '未分組';
+      lines.push(`### 3.${index + 1} ${heading}`);
+      lines.push('');
+      if (group.module?.description.trim()) {
+        lines.push(group.module.description.trim());
+        lines.push('');
+      }
+      if (group.reqs.length === 0) {
+        lines.push('_此需求模組尚無需求。_');
+        lines.push('');
+        return;
+      }
+      lines.push('| Req ID | 分類 | 優先級 | 需求標題 | 需求詳細描述 | 驗收條件 (Acceptance Criteria) | 測試案例 ID |');
+      lines.push('| :--- | :--- | :--- | :--- | :--- | :--- | :--- |');
+      for (const req of group.reqs) {
+        lines.push(
+          `| **${sanitizeTableCell(req.reqId)}** | ${sanitizeTableCell(req.category)} | ${sanitizeTableCell(req.priority)} | ${sanitizeTableCell(req.title)} | ${sanitizeTableCell(req.description)} | ${formatTableList(req.acceptanceCriteria, true)} | ${formatTableList(req.testCaseIds, false, true)} |`
+        );
+      }
+      lines.push('');
+      for (const req of group.reqs) {
+        const retired = req.retiredReqIds
+          .split(/\r?\n/)
+          .map((item) => item.trim())
+          .filter(Boolean);
+        if (retired.length === 0) continue;
+        lines.push(`- \`${req.reqId}\` 已退役編號：${retired.map((item) => `\`${item}\``).join('、')}`);
+      }
+      lines.push('');
+    });
   }
 
   lines.push('');
@@ -243,7 +297,9 @@ export function generateSdsMarkdown(project: SpecProject): string {
     modulesMap.get(mod)!.push(d);
   }
 
-  lines.push('## 2. Module Decomposition（模組拆解）');
+  lines.push('## 2. Module Decomposition（設計模組拆解）');
+  lines.push('');
+  lines.push('以下是技術架構上的設計模組。名稱與代碼都不必和 SRS 需求模組相同，一條需求也可以對到多個設計模組。');
   lines.push('');
   if (modulesMap.size === 0) {
     lines.push('_尚未建立任何設計模組與類別對應。_');
@@ -360,15 +416,16 @@ export function generateRtmMarkdown(project: SpecProject): string {
   if (requirements.length === 0) {
     lines.push('_目前無任何需求項目。_');
   } else {
-    lines.push('| Req ID | 分類 | 優先級 | 需求名稱 | 對應模組 (Module) | 對應類別與方法 (Class & Methods) | 測試案例 ID | 實作狀態 |');
-    lines.push('| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |');
+    lines.push('| Req ID | 需求模組 | 分類 | 優先級 | 需求名稱 | 設計模組 | 對應類別與方法 (Class & Methods) | 測試案例 ID | 實作狀態 |');
+    lines.push('| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |');
 
     for (const req of requirements) {
       const linked = designs.filter((d) => d.linkedReqUid === req.uid);
       const tcFormatted = formatTableList(req.testCaseIds, false, true);
+      const reqModule = sanitizeTableCell(srsModuleLabel(project.srsModules ?? [], req.moduleUid));
       if (linked.length === 0) {
         lines.push(
-          `| **${sanitizeTableCell(req.reqId)}** | ${req.category} | ${req.priority} | ${sanitizeTableCell(req.title)} | _未對應_ | _待補充設計_ | ${tcFormatted} | Unmapped |`
+          `| **${sanitizeTableCell(req.reqId)}** | ${reqModule} | ${req.category} | ${req.priority} | ${sanitizeTableCell(req.title)} | _未對應_ | _待補充設計_ | ${tcFormatted} | Unmapped |`
         );
       } else {
         const modules = Array.from(new Set(linked.map((l) => l.moduleName.trim() || 'DefaultModule'))).join('<br>');
@@ -380,7 +437,7 @@ export function generateRtmMarkdown(project: SpecProject): string {
           .join('<br>');
         const statuses = Array.from(new Set(linked.map((l) => l.status))).join(' / ');
         lines.push(
-          `| **${sanitizeTableCell(req.reqId)}** | ${req.category} | ${req.priority} | ${sanitizeTableCell(req.title)} | ${modules} | ${classesDetail} | ${tcFormatted} | ${statuses} |`
+          `| **${sanitizeTableCell(req.reqId)}** | ${reqModule} | ${req.category} | ${req.priority} | ${sanitizeTableCell(req.title)} | ${modules} | ${classesDetail} | ${tcFormatted} | ${statuses} |`
         );
       }
     }

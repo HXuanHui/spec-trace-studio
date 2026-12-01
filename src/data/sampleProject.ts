@@ -1,33 +1,8 @@
-import { DesignClassMapping, RequirementItem, SpecProject } from '../types/spec';
+import { DesignClassMapping, SpecProject } from '../types/spec';
 import { createEmptyDataTable } from './dataModel';
 
 export function createUid(prefix = 'id'): string {
   return `${prefix}_${Math.random().toString(36).slice(2, 9)}_${Date.now().toString(36)}`;
-}
-
-export function getNextReqId(requirements: RequirementItem[]): string {
-  let maxNum = 0;
-  for (const r of requirements) {
-    const match = r.reqId.match(/(\d+)$/);
-    if (match) {
-      const n = parseInt(match[1], 10);
-      if (n > maxNum) maxNum = n;
-    }
-  }
-  return `REQ-${String(maxNum + 1).padStart(3, '0')}`;
-}
-
-export function createEmptyRequirement(requirements: RequirementItem[]): RequirementItem {
-  return {
-    uid: createUid('req'),
-    reqId: getNextReqId(requirements),
-    category: 'Functional',
-    priority: 'Must',
-    title: '',
-    description: '系統應',
-    acceptanceCriteria: '',
-    testCaseIds: '',
-  };
 }
 
 export function createEmptyDesignMapping(linkedReqUid: string, defaultModule = ''): DesignClassMapping {
@@ -47,6 +22,7 @@ export function createEmptyDesignMapping(linkedReqUid: string, defaultModule = '
 }
 
 export function createEmptyProject(): SpecProject {
+  const moduleUid = createUid('srm');
   const firstReqUid = createUid('req');
   return {
     overview: {
@@ -65,10 +41,22 @@ export function createEmptyProject(): SpecProject {
       constraintsAndInterfaces: '',
       assumptionsAndDependencies: '',
     },
+    srsModules: [
+      {
+        uid: moduleUid,
+        moduleId: 'GEN',
+        name: '一般需求',
+        description: '',
+        order: 1,
+        nextSeq: 2,
+      },
+    ],
     requirements: [
       {
         uid: firstReqUid,
-        reqId: 'REQ-001',
+        moduleUid,
+        reqId: 'GEN-001',
+        retiredReqIds: '',
         category: 'Functional',
         priority: 'Must',
         title: '',
@@ -88,6 +76,9 @@ export function createEmptyProject(): SpecProject {
 }
 
 export function createSampleProject(): SpecProject {
+  const ordUid = 'srm_sample_ord';
+  const payUid = 'srm_sample_pay';
+  const audUid = 'srm_sample_aud';
   const req1Uid = 'req_sample_001';
   const req2Uid = 'req_sample_002';
   const req3Uid = 'req_sample_003';
@@ -103,17 +94,45 @@ export function createSampleProject(): SpecProject {
       purpose: '定義電商訂單建立、庫存預扣與第三方金流請款之功能與非功能需求，作為前後端開發、資料庫設計及 QA 驗收之基準文件（依據 ISO/IEC/IEEE 29148）。',
       scope: '涵蓋結帳送出訂單、分布式庫存鎖定、金流 Webhook 驗簽與狀態機轉換；不包含物流配送追蹤與會員點數系統。',
       intendedAudience: '後端開發工程師\n系統架構師\nQA 自動化測試工程師\n技術產品經理',
-      definitionsAndAcronyms: 'SRS: Software Requirements Specification（軟體需求規格書）\nSDS: Software Design Specification（軟體設計規格書）\nRTM: Requirements Traceability Matrix（需求追蹤矩陣）\nIdempotency Key: 請求冪等性鍵值',
+      definitionsAndAcronyms: 'SRS: Software Requirements Specification（軟體需求規格書）\nSDS: Software Design Specification（軟體設計規格書）\nRTM: Requirements Traceability Matrix（需求追蹤矩陣）\n需求模組: SRS 的功能分群。轄下需求編號為「模組代碼-流水號」\n設計模組: SDS 的技術架構分組，可與需求模組不同名\nIdempotency Key: 請求冪等性鍵值',
       productPerspective: '本服務為微服務架構中之核心交易域，透過 REST API 與前端結帳頁介接，並以非同步事件佇列與倉儲庫存服務同步。',
       userClasses: '一般消費者（透過 Web/App 發起結帳）\n系統排程與金流閘道（透過 Webhook 回調交易結果）\n客服維運人員（查詢異常訂單狀態）',
       operatingEnvironment: 'Node.js 22 LTS / TypeScript 5.x\nPostgreSQL 16\nRedis 7\nKubernetes (GCP GKE)',
       constraintsAndInterfaces: '需符合 PCI-DSS 交易安全規範，禁止儲存完整信用卡號\n外部金流介接統一使用 HTTPS TLS 1.3 與 HMAC-SHA256 簽章驗證',
       assumptionsAndDependencies: '假設上游庫存微服務支援兩階段保留 (Reserve/Release)\n高度依賴第三方金流閘道 SLA >= 99.95%',
     },
+    srsModules: [
+      {
+        uid: ordUid,
+        moduleId: 'ORD',
+        name: '訂單履約',
+        description: '結帳建單、庫存預扣，以及建單路徑的效能要求。',
+        order: 1,
+        nextSeq: 3,
+      },
+      {
+        uid: payUid,
+        moduleId: 'PAY',
+        name: '金流介接',
+        description: '金流回呼驗簽，以及訂單付款狀態的轉換。',
+        order: 2,
+        nextSeq: 2,
+      },
+      {
+        uid: audUid,
+        moduleId: 'AUD',
+        name: '交易稽核',
+        description: '訂單狀態變更的不可竄改紀錄。',
+        order: 3,
+        nextSeq: 2,
+      },
+    ],
     requirements: [
       {
         uid: req1Uid,
-        reqId: 'REQ-001',
+        moduleUid: ordUid,
+        reqId: 'ORD-001',
+        retiredReqIds: '',
         category: 'Functional',
         priority: 'Must',
         title: '冪等性訂單建立與庫存預扣',
@@ -123,7 +142,9 @@ export function createSampleProject(): SpecProject {
       },
       {
         uid: req2Uid,
-        reqId: 'REQ-002',
+        moduleUid: payUid,
+        reqId: 'PAY-001',
+        retiredReqIds: '',
         category: 'Interface',
         priority: 'Must',
         title: '第三方金流 Webhook 驗簽與狀態更新',
@@ -133,7 +154,9 @@ export function createSampleProject(): SpecProject {
       },
       {
         uid: req3Uid,
-        reqId: 'REQ-003',
+        moduleUid: ordUid,
+        reqId: 'ORD-002',
+        retiredReqIds: '',
         category: 'Non-Functional',
         priority: 'Should',
         title: '結帳建單 API P99 回應延遲',
@@ -143,7 +166,9 @@ export function createSampleProject(): SpecProject {
       },
       {
         uid: req4Uid,
-        reqId: 'REQ-004',
+        moduleUid: audUid,
+        reqId: 'AUD-001',
+        retiredReqIds: '',
         category: 'Data',
         priority: 'Must',
         title: '訂單交易稽核日誌留存',

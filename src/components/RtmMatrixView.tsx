@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
 import { ArrowRight, Search } from 'lucide-react';
-import { DesignClassMapping, RequirementItem } from '../types/spec';
+import { srsModuleLabel } from '../data/srsModules';
+import { DesignClassMapping, RequirementItem, SrsModule } from '../types/spec';
 
 interface RtmMatrixViewProps {
+  srsModules: SrsModule[];
   requirements: RequirementItem[];
   designs: DesignClassMapping[];
   onJumpToRequirement: (reqUid: string) => void;
@@ -11,6 +13,7 @@ interface RtmMatrixViewProps {
 type RtmFilter = 'all' | 'covered' | 'unmapped' | 'untested';
 
 export const RtmMatrixView: React.FC<RtmMatrixViewProps> = ({
+  srsModules,
   requirements,
   designs,
   onJumpToRequirement,
@@ -48,7 +51,8 @@ export const RtmMatrixView: React.FC<RtmMatrixViewProps> = ({
       const inReq =
         row.req.reqId.toLowerCase().includes(q) ||
         row.req.title.toLowerCase().includes(q) ||
-        row.req.testCaseIds.toLowerCase().includes(q);
+        row.req.testCaseIds.toLowerCase().includes(q) ||
+        srsModuleLabel(srsModules, row.req.moduleUid).toLowerCase().includes(q);
       const inDesign = row.linked.some(
         (d) =>
           d.moduleName.toLowerCase().includes(q) ||
@@ -137,7 +141,7 @@ export const RtmMatrixView: React.FC<RtmMatrixViewProps> = ({
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="搜尋 Req ID、模組、Class 或 TC..."
+              placeholder="搜尋需求編號、需求模組、設計模組、Class 或 TC..."
               className="w-full pl-8 pr-3 py-1.5 text-xs bg-[var(--sol-canvas)] text-[var(--sol-ink)] placeholder:text-[var(--sol-ink-muted)] border border-[var(--sol-border)] rounded-md focus:outline-none focus:border-[var(--sol-blue)] focus:ring-1 focus:ring-[var(--sol-blue)]"
             />
           </div>
@@ -150,9 +154,10 @@ export const RtmMatrixView: React.FC<RtmMatrixViewProps> = ({
               <thead>
                 <tr className="border-b border-[var(--sol-border)] bg-[var(--sol-surface)] text-xs font-semibold text-[var(--sol-ink-body)]">
                   <th className="py-2.5 px-4 whitespace-nowrap">Req ID</th>
+                  <th className="py-2.5 px-4 whitespace-nowrap">需求模組</th>
                   <th className="py-2.5 px-4 whitespace-nowrap">分類 / 優先級</th>
                   <th className="py-2.5 px-4">需求標題</th>
-                  <th className="py-2.5 px-4">對應模組 (Module)</th>
+                  <th className="py-2.5 px-4">設計模組</th>
                   <th className="py-2.5 px-4">對應類別與公開方法 (Class & Methods)</th>
                   <th className="py-2.5 px-4 whitespace-nowrap">測試案例 ID</th>
                   <th className="py-2.5 px-4 whitespace-nowrap">覆蓋狀態</th>
@@ -162,7 +167,7 @@ export const RtmMatrixView: React.FC<RtmMatrixViewProps> = ({
               <tbody className="divide-y divide-[var(--sol-border-subtle)] text-xs">
                 {filteredRows.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="py-10 text-center text-[var(--sol-ink-muted)]">
+                    <td colSpan={9} className="py-10 text-center text-[var(--sol-ink-muted)]">
                       無符合篩選條件的追蹤項目
                     </td>
                   </tr>
@@ -179,6 +184,9 @@ export const RtmMatrixView: React.FC<RtmMatrixViewProps> = ({
                       >
                         <td className="py-3 px-4 font-mono font-semibold text-[var(--sol-ink)] whitespace-nowrap align-top">
                           {req.reqId}
+                        </td>
+                        <td className="py-3 px-4 text-[var(--sol-ink-body)] whitespace-nowrap align-top">
+                          {srsModuleLabel(srsModules, req.moduleUid)}
                         </td>
                         <td className="py-3 px-4 text-[var(--sol-ink-body)] whitespace-nowrap align-top">
                           {req.category} · {req.priority}

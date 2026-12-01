@@ -1,23 +1,34 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { FileDown, FileUp, Moon, RotateCcw, Sun } from 'lucide-react';
 import { normalizeProject } from './data/dataModel';
+import { parseSpecProjectJson } from './data/versionWorkspace';
 import {
   createEmptyDesignMapping,
   createEmptyProject,
-  createEmptyRequirement,
   createSampleProject,
 } from './data/sampleProject';
+import {
+  allocateRequirement,
+  applyModuleCodeChange,
+  createSrsModule,
+  deleteSrsModule,
+  isSrsMutationError,
+  moveRequirement,
+} from './data/srsModules';
 import { MarkdownPreviewView } from './components/MarkdownPreviewView';
+import { VersionWorkspaceBar } from './components/VersionWorkspaceBar';
 import { RtmMatrixView } from './components/RtmMatrixView';
 import { SdsEditorPane } from './components/SdsEditorPane';
 import { SrsEditorPane } from './components/SrsEditorPane';
 import { ActiveView, TopBar } from './components/TopBar';
+import { useVersionWorkspace } from './hooks/useVersionWorkspace';
 import {
   DesignClassMapping,
   DocStatus,
   RequirementItem,
   SdsGlobalNotes,
   SpecProject,
+  SrsModule,
   SrsOverview,
 } from './types/spec';
 
@@ -63,6 +74,11 @@ export default function App() {
   const [confirmAction, setConfirmAction] = useState<'reset' | 'sample' | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const workspace = useVersionWorkspace(project, (next) => {
+    setProject(next);
+    setSelectedReqUid(next.requirements[0]?.uid ?? '');
+    setImportError(null);
+  });
 
   useEffect(() => {
     try {
@@ -96,14 +112,88 @@ export default function App() {
     }));
   };
 
-  const handleAddRequirement = (initialTitle?: string) => {
+  const handleAddSrsModule = (): string => {
+    // 先算出新模組再寫入，呼叫端才能立刻選到它。不能等 setState 回呼才取 uid。
+    const created = createSrsModule(project.srsModules);
+    setProject((prev) => ({ ...prev, srsModules: [...prev.srsModules, created] }));
+    return created.uid;
+  };
+
+  const handleUpdateSrsModule = (
+    uid: string,
+    patch: Partial<Pick<SrsModule, 'name' | 'description'>>
+  ) => {
+    setProject((prev) => ({
+      ...prev,
+      srsModules: prev.srsModules.map((item) =>
+        item.uid === uid ? { ...item, ...patch } : item
+      ),
+    }));
+  };
+
+  const handleRenameSrsModule = (uid: string, moduleId: string): string | null => {
+    // 先判斷能不能改代碼，失敗時直接把原因交回輸入框，不寫入專案。
+    const result = applyModuleCodeChange(
+      project.srsModules,
+      project.requirements,
+      uid,
+      moduleId
+    );
+    if (isSrsMutationError(result)) return result.error;
+    setProject((prev) => ({
+      ...prev,
+      srsModules: result.modules,
+      requirements: result.requirements,
+    }));
+    return null;
+  };
+
+  const handleDeleteSrsModule = (uid: string): string | null => {
+    // 轄下還有需求時先回絕，避免畫面以為模組已刪除。
+    const result = deleteSrsModule(project.srsModules, project.requirements, uid);
+    if (isSrsMutationError(result)) return result.error;
+    setProject((prev) => ({ ...prev, srsModules: result.modules }));
+    return null;
+  };
+
+  const handleAddRequirement = (moduleUid?: string, initialTitle?: string) => {
     setProject((prev) => {
-      const newReq = createEmptyRequirement(prev.requirements);
-      if (initialTitle) newReq.title = initialTitle;
-      setSelectedReqUid(newReq.uid);
+      let modules = prev.srsModules;
+      let target =
+        moduleUid && modules.some((item) => item.uid === moduleUid)
+          ? moduleUid
+          : modules[0]?.uid;
+      if (!target) {
+        const created = createSrsModule([]);
+        modules = [created];
+        target = created.uid;
+      }
+      const allocated = allocateRequirement(
+        modules,
+        target,
+        initialTitle?.trim() ?? '',
+        prev.requirements
+      );
+      setSelectedReqUid(allocated.requirement.uid);
       return {
         ...prev,
-        requirements: [...prev.requirements, newReq],
+        srsModules: allocated.modules,
+        requirements: [...prev.requirements, allocated.requirement],
+      };
+    });
+  };
+
+  const handleMoveRequirement = (uid: string, moduleUid: string) => {
+    setProject((prev) => {
+      const current = prev.requirements.find((item) => item.uid === uid);
+      if (!current) return prev;
+      const moved = moveRequirement(prev.srsModules, current, moduleUid, prev.requirements);
+      return {
+        ...prev,
+        srsModules: moved.modules,
+        requirements: prev.requirements.map((item) =>
+          item.uid === uid ? moved.requirement : item
+        ),
       };
     });
   };
@@ -189,21 +279,16 @@ export default function App() {
     const reader = new FileReader();
     reader.onload = () => {
       try {
-        const parsed = JSON.parse(String(reader.result)) as SpecProject;
-        if (
-          !parsed ||
-          !parsed.overview ||
-          !Array.isArray(parsed.requirements) ||
-          !Array.isArray(parsed.designs)
-        ) {
-          setImportError('JSON 結構不符，請選擇由 SpecTrace 匯出的備份檔案。');
-          return;
-        }
-        setProject(normalizeProject(parsed));
+        const parsed = parseSpecProjectJson(String(reader.result));
+        setProject(parsed);
         setSelectedReqUid(parsed.requirements[0]?.uid ?? '');
         setImportError(null);
-      } catch {
-        setImportError('無法解析 JSON 檔案，請確認格式是否正確。');
+        // 匯入的是另一份檔，不再對應到上次從資料夾載入的版本
+        workspace.markEditorDetached();
+      } catch (error) {
+        setImportError(
+          error instanceof Error ? error.message : '無法解析 JSON 檔案，請確認格式是否正確。'
+        );
       }
     };
     reader.readAsText(file);
@@ -216,6 +301,7 @@ export default function App() {
     setSelectedReqUid(sample.requirements[0]?.uid ?? '');
     setConfirmAction(null);
     setImportError(null);
+    workspace.markEditorDetached();
   };
 
   const applyEmptyProject = () => {
@@ -224,6 +310,7 @@ export default function App() {
     setSelectedReqUid(empty.requirements[0]?.uid ?? '');
     setConfirmAction(null);
     setImportError(null);
+    workspace.markEditorDetached();
   };
 
   return (
@@ -416,6 +503,27 @@ export default function App() {
         </div>
       </div>
 
+      <VersionWorkspaceBar
+        status={workspace.status}
+        folderName={workspace.folderName}
+        versions={workspace.versions}
+        activeFileName={workspace.activeFileName}
+        dirty={workspace.dirty}
+        busy={workspace.busy}
+        notice={workspace.notice}
+        confirm={workspace.confirm}
+        nextFileName={workspace.nextFileName}
+        onLink={() => void workspace.linkFolder()}
+        onRequestAccess={() => void workspace.requestAccess()}
+        onUnlink={() => void workspace.unlink()}
+        onRefresh={() => void workspace.refresh()}
+        onSave={() => void workspace.saveVersion()}
+        onSelectVersion={workspace.selectVersion}
+        onConfirm={workspace.confirmPending}
+        onCancelConfirm={workspace.cancelConfirm}
+        onDismissNotice={workspace.dismissNotice}
+      />
+
       {importError && (
         <div className="bg-[var(--sol-red-soft)] border-b border-[var(--sol-border)] px-6 py-2 flex items-center justify-between text-xs text-[var(--sol-red-text)] shrink-0">
           <span>{importError}</span>
@@ -434,17 +542,24 @@ export default function App() {
         <main className="flex-1 grid grid-cols-1 lg:grid-cols-2 min-h-0 overflow-hidden">
           <SrsEditorPane
             overview={project.overview}
+            srsModules={project.srsModules}
             requirements={project.requirements}
             designs={project.designs}
             selectedReqUid={selectedReq?.uid ?? ''}
             onSelectReq={setSelectedReqUid}
             onUpdateOverview={handleUpdateOverview}
+            onAddSrsModule={handleAddSrsModule}
+            onUpdateSrsModule={handleUpdateSrsModule}
+            onRenameSrsModule={handleRenameSrsModule}
+            onDeleteSrsModule={handleDeleteSrsModule}
             onAddRequirement={handleAddRequirement}
+            onMoveRequirement={handleMoveRequirement}
             onUpdateRequirement={handleUpdateRequirement}
             onDeleteRequirement={handleDeleteRequirement}
           />
           <SdsEditorPane
             selectedReq={selectedReq}
+            srsModules={project.srsModules}
             requirements={project.requirements}
             designs={project.designs}
             sdsNotes={project.sdsNotes}
@@ -461,13 +576,19 @@ export default function App() {
         <main className="flex-1 flex flex-col min-h-0 overflow-hidden bg-[var(--sol-surface-alt)]">
           <SrsEditorPane
             overview={project.overview}
+            srsModules={project.srsModules}
             requirements={project.requirements}
             designs={project.designs}
             selectedReqUid={selectedReq?.uid ?? ''}
             fullWidth
             onSelectReq={setSelectedReqUid}
             onUpdateOverview={handleUpdateOverview}
+            onAddSrsModule={handleAddSrsModule}
+            onUpdateSrsModule={handleUpdateSrsModule}
+            onRenameSrsModule={handleRenameSrsModule}
+            onDeleteSrsModule={handleDeleteSrsModule}
             onAddRequirement={handleAddRequirement}
+            onMoveRequirement={handleMoveRequirement}
             onUpdateRequirement={handleUpdateRequirement}
             onDeleteRequirement={handleDeleteRequirement}
           />
@@ -478,6 +599,7 @@ export default function App() {
         <main className="flex-1 flex flex-col min-h-0 overflow-hidden bg-[var(--sol-surface-alt)]">
           <SdsEditorPane
             selectedReq={selectedReq}
+            srsModules={project.srsModules}
             requirements={project.requirements}
             designs={project.designs}
             sdsNotes={project.sdsNotes}
@@ -493,6 +615,7 @@ export default function App() {
 
       {activeView === 'rtm' && (
         <RtmMatrixView
+          srsModules={project.srsModules}
           requirements={project.requirements}
           designs={project.designs}
           onJumpToRequirement={(uid) => {

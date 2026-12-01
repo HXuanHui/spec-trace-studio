@@ -1,3 +1,4 @@
+import { normalizeSrsProject } from './srsModules';
 import { DataModelTable, SdsGlobalNotes, SpecProject } from '../types/spec';
 
 /** 資料表區塊識別碼。與需求 uid 分開前綴，避免和 sampleProject 互相引用。 */
@@ -146,13 +147,19 @@ export function normalizeSdsNotes(notes: Partial<SdsGlobalNotes> | undefined): S
 }
 
 /**
- * 讀入或匯入專案時正規化資料模型，其餘欄位原樣保留。
- * @param project 已通過基本結構檢查的專案。
- * @returns 筆記已補齊的專案。
+ * 讀入或匯入專案時補齊需求模組與資料模型。
+ * 舊檔沒有需求模組時收進「未分組」，需求編號維持原樣。
+ * @param project 已通過基本結構檢查的專案；srsModules 可能尚未存在。
+ * @returns 需求模組、需求與筆記都可直接編輯的專案。
  */
-export function normalizeProject(project: SpecProject): SpecProject {
+export function normalizeProject(
+  project: SpecProject & { srsModules?: SpecProject['srsModules'] }
+): SpecProject {
+  const srs = normalizeSrsProject(project);
   return {
     ...project,
+    srsModules: srs.srsModules,
+    requirements: srs.requirements,
     sdsNotes: normalizeSdsNotes(project.sdsNotes),
   };
 }

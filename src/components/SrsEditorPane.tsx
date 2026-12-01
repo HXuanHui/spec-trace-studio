@@ -1,26 +1,86 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ChevronDown, ChevronRight, Plus, Trash2 } from 'lucide-react';
+import { peekNextReqId, sortSrsModules } from '../data/srsModules';
 import { MultiRowInput } from './MultiRowInput';
 import {
   DesignClassMapping,
   ReqCategory,
   ReqPriority,
   RequirementItem,
+  SrsModule,
   SrsOverview,
 } from '../types/spec';
 
 interface SrsEditorPaneProps {
   overview: SrsOverview;
+  srsModules: SrsModule[];
   requirements: RequirementItem[];
   designs: DesignClassMapping[];
   selectedReqUid: string;
   fullWidth?: boolean;
   onSelectReq: (uid: string) => void;
   onUpdateOverview: (patch: Partial<SrsOverview>) => void;
-  onAddRequirement: (initialTitle?: string) => void;
+  onAddSrsModule: () => string;
+  onUpdateSrsModule: (
+    uid: string,
+    patch: Partial<Pick<SrsModule, 'name' | 'description'>>
+  ) => void;
+  /** 變更代碼。成功回傳 null；失敗回傳可顯示的原因，且資料不變。 */
+  onRenameSrsModule: (uid: string, moduleId: string) => string | null;
+  /** 刪除模組。成功回傳 null；轄下仍有需求或是最後一個模組時回傳原因。 */
+  onDeleteSrsModule: (uid: string) => string | null;
+  onAddRequirement: (moduleUid?: string, initialTitle?: string) => void;
+  onMoveRequirement: (uid: string, moduleUid: string) => void;
   onUpdateRequirement: (uid: string, patch: Partial<RequirementItem>) => void;
   onDeleteRequirement: (uid: string) => void;
 }
+
+/**
+ * 需求模組代碼輸入。打字過程不改編號，離開欄位才提交。
+ * @param moduleId 目前已儲存的代碼。
+ * @param onCommit 提交新代碼；回傳錯誤文字時還原輸入。
+ */
+const ModuleCodeField: React.FC<{
+  moduleId: string;
+  onCommit: (moduleId: string) => string | null;
+}> = ({ moduleId, onCommit }) => {
+  const [draft, setDraft] = useState(moduleId);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setDraft(moduleId);
+  }, [moduleId]);
+
+  return (
+    <div>
+      <label className="block text-xs font-medium text-[var(--sol-ink-body)] mb-1">
+        模組代碼
+      </label>
+      <input
+        type="text"
+        value={draft}
+        aria-label="需求模組代碼"
+        onChange={(e) => {
+          setDraft(e.target.value.toUpperCase());
+          setError(null);
+        }}
+        onBlur={() => {
+          const message = onCommit(draft);
+          if (message) {
+            setError(message);
+            setDraft(moduleId);
+            return;
+          }
+          setError(null);
+        }}
+        className="w-full px-2.5 py-1.5 font-mono text-xs bg-[var(--sol-canvas)] text-[var(--sol-ink)] border border-[var(--sol-border)] rounded-md focus:outline-none focus:border-[var(--sol-blue)] focus:ring-1 focus:ring-[var(--sol-blue)]"
+      />
+      <p className="mt-1 text-[11px] text-[var(--sol-ink-muted)]">
+        {error ?? '離開欄位後，轄下「代碼-號碼」的需求編號會跟著改前綴。'}
+      </p>
+    </div>
+  );
+};
 
 const CATEGORIES: Array<'All' | ReqCategory> = [
   'All',
@@ -42,30 +102,74 @@ const PRIORITIES: ReqPriority[] = ['Must', 'Should', 'Could'];
 
 export const SrsEditorPane: React.FC<SrsEditorPaneProps> = ({
   overview,
+  srsModules,
   requirements,
   designs,
   selectedReqUid,
   fullWidth = false,
   onSelectReq,
   onUpdateOverview,
+  onAddSrsModule,
+  onUpdateSrsModule,
+  onRenameSrsModule,
+  onDeleteSrsModule,
   onAddRequirement,
+  onMoveRequirement,
   onUpdateRequirement,
   onDeleteRequirement,
 }) => {
   const [showOverview, setShowOverview] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState<'All' | ReqCategory>('All');
+  const [moduleFilter, setModuleFilter] = useState<string>('all');
   const [quickTitle, setQuickTitle] = useState('');
+  const [quickModuleOverride, setQuickModuleOverride] = useState<string | null>(null);
+  const [moduleActionError, setModuleActionError] = useState<string | null>(null);
 
-  const filteredReqs =
-    categoryFilter === 'All'
-      ? requirements
-      : requirements.filter((r) => r.category === categoryFilter);
+  const sortedModules = sortSrsModules(srsModules);
+  const moduleByUid = new Map(sortedModules.map((item) => [item.uid, item]));
+
+  useEffect(() => {
+    if (moduleFilter !== 'all' && !srsModules.some((item) => item.uid === moduleFilter)) {
+      setModuleFilter('all');
+    }
+  }, [moduleFilter, srsModules]);
+
+  const visibleReqs = requirements.filter((req) => {
+    if (categoryFilter !== 'All' && req.category !== categoryFilter) return false;
+    if (moduleFilter !== 'all' && req.moduleUid !== moduleFilter) return false;
+    return true;
+  });
+
+  const selectedModuleUid = requirements.find((req) => req.uid === selectedReqUid)?.moduleUid;
+  const addTargetUid =
+    moduleFilter !== 'all'
+      ? moduleFilter
+      : quickModuleOverride || selectedModuleUid || sortedModules[0]?.uid || '';
+  const addTarget = moduleByUid.get(addTargetUid);
+
+  const groups = (moduleFilter === 'all'
+    ? sortedModules
+    : sortedModules.filter((item) => item.uid === moduleFilter)
+  )
+    .map((module) => ({
+      module,
+      reqs: visibleReqs.filter((req) => req.moduleUid === module.uid),
+    }))
+    .filter((group) => categoryFilter === 'All' || group.reqs.length > 0);
+
+  const activeModule = moduleFilter === 'all' ? undefined : moduleByUid.get(moduleFilter);
 
   const handleQuickAddSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = quickTitle.trim();
-    onAddRequirement(trimmed || undefined);
+    onAddRequirement(addTargetUid || undefined, trimmed || undefined);
     setQuickTitle('');
+  };
+
+  const handleDeleteModule = (uid: string) => {
+    const message = onDeleteSrsModule(uid);
+    setModuleActionError(message);
+    if (!message) setModuleFilter('all');
   };
 
   return (
@@ -84,7 +188,7 @@ export const SrsEditorPane: React.FC<SrsEditorPaneProps> = ({
             01. 需求規格書 (SRS)
           </h2>
           <p className="text-xs text-[var(--sol-ink-muted)] truncate mt-0.5">
-            ISO/IEC/IEEE 29148 標準範本 · 點選需求以在右側對應設計模組與類別
+            依需求模組編號（代碼-流水號）。與右側設計模組分開
           </p>
         </div>
         <div className="flex items-center gap-2 shrink-0">
@@ -106,7 +210,7 @@ export const SrsEditorPane: React.FC<SrsEditorPaneProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => onAddRequirement()}
+            onClick={() => onAddRequirement(addTargetUid || undefined)}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#fdf6e3] bg-[var(--sol-blue)] rounded-md hover:bg-[var(--sol-blue-hover)] transition-colors whitespace-nowrap cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" aria-hidden="true" />
@@ -233,8 +337,63 @@ export const SrsEditorPane: React.FC<SrsEditorPaneProps> = ({
           </div>
         )}
 
-        {/* Filter & Quick-Add Bar */}
+        {/* 需求模組：規格分群，不是 SDS 的設計模組 */}
         <div className="px-5 py-3 border-b border-[var(--sol-border)] space-y-2.5 bg-[var(--sol-canvas)] sticky top-0 z-10">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-medium text-[var(--sol-ink-body)]">需求模組</p>
+            <button
+              type="button"
+              onClick={() => {
+                const uid = onAddSrsModule();
+                setModuleActionError(null);
+                if (uid) setModuleFilter(uid);
+              }}
+              className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-[var(--sol-ink-body)] hover:text-[var(--sol-ink)] cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>新增模組</span>
+            </button>
+          </div>
+          <div className="flex items-center gap-1 overflow-x-auto">
+            <button
+              type="button"
+              onClick={() => {
+                setModuleFilter('all');
+                setModuleActionError(null);
+              }}
+              className={`px-2.5 py-1 text-xs font-medium rounded-md whitespace-nowrap cursor-pointer ${
+                moduleFilter === 'all'
+                  ? 'bg-[var(--sol-btn-dark-bg)] text-[var(--sol-btn-dark-text)]'
+                  : 'bg-[var(--sol-surface)] text-[var(--sol-ink-muted)] hover:text-[var(--sol-ink)]'
+              }`}
+            >
+              全部
+            </button>
+            {sortedModules.map((module) => {
+              const count = requirements.filter((req) => req.moduleUid === module.uid).length;
+              const selected = moduleFilter === module.uid;
+              return (
+                <button
+                  key={module.uid}
+                  type="button"
+                  onClick={() => {
+                    setModuleFilter(module.uid);
+                    setModuleActionError(null);
+                  }}
+                  className={`px-2.5 py-1 text-xs font-medium rounded-md whitespace-nowrap cursor-pointer ${
+                    selected
+                      ? 'bg-[var(--sol-btn-dark-bg)] text-[var(--sol-btn-dark-text)]'
+                      : 'bg-[var(--sol-surface)] text-[var(--sol-ink-muted)] hover:text-[var(--sol-ink)]'
+                  }`}
+                >
+                  <span className="font-mono">{module.moduleId}</span>
+                  <span className="ml-1">{module.name.trim() || '未命名'}</span>
+                  <span className="ml-1 font-mono tabular-nums opacity-80">{count}</span>
+                </button>
+              );
+            })}
+          </div>
+
           <div className="flex items-center justify-between gap-2 overflow-x-auto">
             <div className="flex items-center gap-1 p-0.5 bg-[var(--sol-surface)] rounded-md shrink-0">
               {CATEGORIES.map((cat) => (
@@ -253,16 +412,35 @@ export const SrsEditorPane: React.FC<SrsEditorPaneProps> = ({
               ))}
             </div>
             <span className="text-xs text-[var(--sol-ink-muted)] font-mono tabular-nums whitespace-nowrap shrink-0">
-              {filteredReqs.length} 項需求
+              {visibleReqs.length} 項需求
             </span>
           </div>
 
           <form onSubmit={handleQuickAddSubmit} className="flex items-center gap-2">
+            <select
+              aria-label="新需求所屬的需求模組"
+              value={addTargetUid}
+              onChange={(e) => {
+                setQuickModuleOverride(e.target.value);
+                if (moduleFilter !== 'all') setModuleFilter(e.target.value);
+              }}
+              className="max-w-[9.5rem] px-2 py-1.5 font-mono text-xs bg-[var(--sol-surface-alt)] text-[var(--sol-ink)] border border-[var(--sol-border)] rounded-md focus:outline-none focus:border-[var(--sol-blue)]"
+            >
+              {sortedModules.map((module) => (
+                <option key={module.uid} value={module.uid}>
+                  {module.moduleId}
+                </option>
+              ))}
+            </select>
             <input
               type="text"
               value={quickTitle}
               onChange={(e) => setQuickTitle(e.target.value)}
-              placeholder="快速新增需求標題，按下 Enter 立即建立..."
+              placeholder={
+                addTarget
+                  ? `在 ${addTarget.moduleId} 新增需求，Enter 建立 ${peekNextReqId(addTarget)}`
+                  : '快速新增需求標題，按下 Enter 立即建立...'
+              }
               className="flex-1 px-3 py-1.5 text-xs bg-[var(--sol-surface-alt)] text-[var(--sol-ink)] placeholder:text-[var(--sol-ink-muted)] border border-[var(--sol-border)] rounded-md focus:bg-[var(--sol-canvas)] focus:outline-none focus:border-[var(--sol-blue)] focus:ring-1 focus:ring-[var(--sol-blue)]"
             />
             <button
@@ -274,8 +452,65 @@ export const SrsEditorPane: React.FC<SrsEditorPaneProps> = ({
           </form>
         </div>
 
+        {activeModule && (
+          <div className="px-5 py-3 border-b border-[var(--sol-border)] bg-[var(--sol-surface-alt)] grid grid-cols-1 sm:grid-cols-12 gap-3">
+            <div className="sm:col-span-3">
+              <ModuleCodeField
+                moduleId={activeModule.moduleId}
+                onCommit={(code) => onRenameSrsModule(activeModule.uid, code)}
+              />
+            </div>
+            <div className="sm:col-span-4">
+              <label className="block text-xs font-medium text-[var(--sol-ink-body)] mb-1">
+                模組名稱
+              </label>
+              <input
+                type="text"
+                value={activeModule.name}
+                aria-label="需求模組名稱"
+                onChange={(e) => onUpdateSrsModule(activeModule.uid, { name: e.target.value })}
+                placeholder="例如：表單填寫"
+                className="w-full px-2.5 py-1.5 text-xs bg-[var(--sol-canvas)] text-[var(--sol-ink)] border border-[var(--sol-border)] rounded-md focus:outline-none focus:border-[var(--sol-blue)] focus:ring-1 focus:ring-[var(--sol-blue)]"
+              />
+            </div>
+            <div className="sm:col-span-5">
+              <label className="block text-xs font-medium text-[var(--sol-ink-body)] mb-1">
+                涵蓋範圍
+              </label>
+              <input
+                type="text"
+                value={activeModule.description}
+                aria-label="需求模組涵蓋範圍"
+                onChange={(e) =>
+                  onUpdateSrsModule(activeModule.uid, { description: e.target.value })
+                }
+                placeholder="這個模組的需求在講哪一段業務"
+                className="w-full px-2.5 py-1.5 text-xs bg-[var(--sol-canvas)] text-[var(--sol-ink)] border border-[var(--sol-border)] rounded-md focus:outline-none focus:border-[var(--sol-blue)] focus:ring-1 focus:ring-[var(--sol-blue)]"
+              />
+            </div>
+            <div className="sm:col-span-12 flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[11px] text-[var(--sol-ink-muted)]">
+                下一筆編號 {peekNextReqId(activeModule)}。刪除需求後號碼不回收。
+              </p>
+              <button
+                type="button"
+                onClick={() => handleDeleteModule(activeModule.uid)}
+                className="inline-flex items-center gap-1 px-2 py-1 text-xs text-[var(--sol-red-text)] hover:bg-[var(--sol-red-soft)] rounded-md cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>刪除模組</span>
+              </button>
+            </div>
+            {moduleActionError && (
+              <p className="sm:col-span-12 text-[11px] text-[var(--sol-red-text)]">
+                {moduleActionError}
+              </p>
+            )}
+          </div>
+        )}
+
         {/* Requirements List */}
-        {filteredReqs.length === 0 ? (
+        {visibleReqs.length === 0 && groups.every((group) => group.reqs.length === 0) ? (
           <div className="p-10 text-center">
             <p className="text-sm font-medium text-[var(--sol-ink)]">尚無符合條件的需求項目</p>
             <p className="text-xs text-[var(--sol-ink-muted)] mt-1">
@@ -285,7 +520,7 @@ export const SrsEditorPane: React.FC<SrsEditorPaneProps> = ({
               type="button"
               onClick={() => {
                 setCategoryFilter('All');
-                onAddRequirement();
+                onAddRequirement(addTargetUid || undefined);
               }}
               className="mt-4 inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[#fdf6e3] bg-[var(--sol-blue)] rounded-md hover:bg-[var(--sol-blue-hover)] cursor-pointer"
             >
@@ -294,8 +529,23 @@ export const SrsEditorPane: React.FC<SrsEditorPaneProps> = ({
             </button>
           </div>
         ) : (
-          <div className="divide-y divide-[var(--sol-border-subtle)]">
-            {filteredReqs.map((req) => {
+          <div>
+            {groups.map((group) => (
+              <section key={group.module.uid} aria-label={`需求模組 ${group.module.moduleId}`}>
+                <div className="px-5 py-2 bg-[var(--sol-surface)] border-y border-[var(--sol-border-subtle)] flex items-baseline justify-between gap-3">
+                  <p className="text-xs font-semibold text-[var(--sol-ink)] shrink-0">
+                    <span className="font-mono">{group.module.moduleId}</span>
+                    <span className="ml-2">{group.module.name.trim() || '未命名模組'}</span>
+                  </p>
+                  <p className="text-[11px] text-[var(--sol-ink-muted)] truncate">
+                    {group.module.description.trim() || '尚未填寫這個需求模組的範圍'}
+                  </p>
+                </div>
+                {group.reqs.length === 0 ? (
+                  <p className="px-5 py-3 text-xs text-[var(--sol-ink-muted)]">此模組尚無需求。</p>
+                ) : (
+                  <div className="divide-y divide-[var(--sol-border-subtle)]">
+            {group.reqs.map((req) => {
               const isSelected = req.uid === selectedReqUid;
               const linkedCount = designs.filter(
                 (d) => d.linkedReqUid === req.uid && d.className.trim() !== ''
@@ -357,21 +607,33 @@ export const SrsEditorPane: React.FC<SrsEditorPaneProps> = ({
                   {isSelected && (
                     <div className="px-5 pb-5 pt-2 space-y-3 border-t border-[var(--sol-border-subtle)]">
                       <div className="grid grid-cols-12 gap-3">
-                        <div className="col-span-4 sm:col-span-3">
+                        <div className="col-span-6 sm:col-span-2">
                           <label className="block text-xs font-medium text-[var(--sol-ink-body)] mb-1">
-                            需求編號 (Req ID)
+                            需求編號
                           </label>
-                          <input
-                            type="text"
-                            value={req.reqId}
-                            onChange={(e) =>
-                              onUpdateRequirement(req.uid, { reqId: e.target.value })
-                            }
-                            placeholder="REQ-001"
-                            className="w-full px-2.5 py-1.5 font-mono text-xs bg-[var(--sol-canvas)] text-[var(--sol-ink)] border border-[var(--sol-border)] rounded-md focus:outline-none focus:border-[var(--sol-blue)] focus:ring-1 focus:ring-[var(--sol-blue)]"
-                          />
+                          <p className="px-2.5 py-1.5 font-mono text-xs text-[var(--sol-ink)] bg-[var(--sol-surface)] border border-[var(--sol-border)] rounded-md">
+                            {req.reqId || '—'}
+                          </p>
                         </div>
-                        <div className="col-span-4 sm:col-span-4">
+                        <div className="col-span-6 sm:col-span-3">
+                          <label className="block text-xs font-medium text-[var(--sol-ink-body)] mb-1">
+                            需求模組
+                          </label>
+                          <select
+                            aria-label="所屬需求模組"
+                            value={req.moduleUid}
+                            onChange={(e) => onMoveRequirement(req.uid, e.target.value)}
+                            className="w-full px-2.5 py-1.5 text-xs bg-[var(--sol-canvas)] text-[var(--sol-ink)] border border-[var(--sol-border)] rounded-md focus:outline-none focus:border-[var(--sol-blue)] focus:ring-1 focus:ring-[var(--sol-blue)]"
+                          >
+                            {sortedModules.map((module) => (
+                              <option key={module.uid} value={module.uid}>
+                                {module.moduleId}
+                                {module.name.trim() ? ` ${module.name.trim()}` : ''}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div className="col-span-4 sm:col-span-3">
                           <label className="block text-xs font-medium text-[var(--sol-ink-body)] mb-1">
                             需求分類
                           </label>
@@ -390,7 +652,7 @@ export const SrsEditorPane: React.FC<SrsEditorPaneProps> = ({
                             <option value="Data">Data (資料)</option>
                           </select>
                         </div>
-                        <div className="col-span-4 sm:col-span-3">
+                        <div className="col-span-4 sm:col-span-2">
                           <label className="block text-xs font-medium text-[var(--sol-ink-body)] mb-1">
                             優先級 (MoSCoW)
                           </label>
@@ -410,7 +672,7 @@ export const SrsEditorPane: React.FC<SrsEditorPaneProps> = ({
                             ))}
                           </select>
                         </div>
-                        <div className="col-span-12 sm:col-span-2 flex items-end justify-end">
+                        <div className="col-span-4 sm:col-span-2 flex items-end justify-end">
                           <button
                             type="button"
                             onClick={() => onDeleteRequirement(req.uid)}
@@ -422,6 +684,13 @@ export const SrsEditorPane: React.FC<SrsEditorPaneProps> = ({
                           </button>
                         </div>
                       </div>
+
+                      {req.retiredReqIds.trim() && (
+                        <p className="text-[11px] text-[var(--sol-ink-muted)]">
+                          已退役編號：{req.retiredReqIds.split(/\r?\n/).filter(Boolean).join('、')}
+                          。改掛需求模組時會核發新編號，舊號不回收。
+                        </p>
+                      )}
 
                       <div>
                         <label className="block text-xs font-medium text-[var(--sol-ink-body)] mb-1">
@@ -488,6 +757,10 @@ export const SrsEditorPane: React.FC<SrsEditorPaneProps> = ({
                 </div>
               );
             })}
+                  </div>
+                )}
+              </section>
+            ))}
           </div>
         )}
       </div>
